@@ -998,5 +998,14 @@
 })();
 </script>
 
+<script>
+/* Register the offline shell. Only takes effect when served over https with a
+   sibling sw.js — opening this file standalone just skips it. */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+</script>
 </body>
 </html>
