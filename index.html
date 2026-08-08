@@ -257,6 +257,22 @@
   }
   .tap:hover { background: var(--realized-w); }
   .tap:active { transform: scale(.94); background: var(--realized-w); }
+  /* held down long enough to be an edit, not a tap */
+  .tap.pressing {
+    transform: scale(.88);
+    background: var(--potential-w);
+    border-color: var(--potential);
+    color: var(--potential);
+  }
+  .tap-add {
+    color: var(--faint);
+    border-style: dashed;
+    border-color: var(--line);
+    font-family: var(--sans);
+    font-size: 1.5rem;
+    font-weight: 400;
+  }
+  .tap-add:hover { background: var(--surface-2); color: var(--muted); }
   .tap-label {
     text-align: center;
     font-size: .75rem;
@@ -473,6 +489,19 @@
     font-weight: 500;
     color: var(--muted);
   }
+  .amt-input {
+    font-family: var(--serif);
+    font-size: 2.5rem;
+    font-weight: 600;
+    text-align: center;
+    width: 100%;
+    padding: .625rem;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
   .sheet-note {
     font-size: .75rem;
     color: var(--faint);
@@ -631,10 +660,10 @@
         <input id="fDate" type="month">
       </div>
       <div class="field">
-        <label for="fAmts">Button amounts</label>
-        <input id="fAmts" type="text" inputmode="numeric" placeholder="2, 5, 15, 40">
-        <p class="hint">Up to six, separated by commas. Pick the prices you actually
-        hesitate over — a pop, a lunch out, a delivery order.</p>
+        <label>Button amounts</label>
+        <p class="hint">Press and hold any amount button to change or remove it.
+        Tap <b>+</b> to add one, up to six. Pick the prices you actually hesitate
+        over — a pop, a lunch out, a delivery order.</p>
       </div>
       <p class="hint">Nothing is linked and nothing leaves this page. These three numbers are typed once and the projection runs itself from there.</p>
       <button class="btn btn-quiet" id="resetBtn" type="button">Erase everything and start over</button>
@@ -655,6 +684,21 @@
     <p id="sheetSub">You skipped <b>$0</b> this month.</p>
     <div class="sheet-opts" id="sheetOpts"></div>
     <p class="sheet-note">Whatever you didn't pay still counts as skipped — it just doesn't earn the multiplier.</p>
+  </div>
+</div>
+
+<!-- AMOUNT EDITOR -->
+<div class="scrim" id="amtScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="amtTitle">
+    <h2 id="amtTitle">Change this amount</h2>
+    <p>What does this one actually cost?</p>
+    <input class="amt-input" id="amtInput" type="number" inputmode="decimal"
+           min="1" step="1" aria-label="Amount in dollars">
+    <div class="sheet-opts" style="margin-top:1rem">
+      <button class="btn" id="amtSave" type="button">Save</button>
+      <button class="btn btn-quiet" id="amtRemove" type="button">Remove this button</button>
+    </div>
+    <p class="sheet-note">Whole dollars. This only changes the button — nothing already tallied moves.</p>
   </div>
 </div>
 
@@ -703,16 +747,6 @@
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-  }
-
-  // "2, 5, 15, 40" -> [2,5,15,40]. Falls back to defaults if nothing usable.
-  function parseAmounts(str) {
-    var seen = {}, out = [];
-    String(str).split(",").forEach(function (s) {
-      var n = Math.round(parseFloat(s));
-      if (isFinite(n) && n > 0 && n < 100000 && !seen[n]) { seen[n] = 1; out.push(n); }
-    });
-    return out.length ? out.slice(0, 6) : DEFAULT_AMOUNTS.slice();
   }
 
   /* ---------- loan math ---------- */
@@ -769,7 +803,8 @@
   ["payoffDate","payoffDelta","interestAvoided","termLeft","potentialAmt","potentialWorth",
    "multChip","realizedVal","inertVal","potentialLedger","skipRate","convRate","skipMeter",
    "convMeter","skipNote","convNote","taps","boughtChips","scrim","sheetSub","sheetOpts",
-   "toast","closeMonthBtn","fBal","fRate","fDate","fAmts","resetBtn","realizedFuture"]
+   "toast","closeMonthBtn","fBal","fRate","fDate","resetBtn","realizedFuture",
+   "amtScrim","amtInput","amtSave","amtRemove"]
     .forEach(function (id) { el[id] = document.getElementById(id); });
 
   function render(bumpDate) {
@@ -863,17 +898,101 @@
 
   /* ---------- taps ---------- */
 
+  // Press-and-hold to edit. Returns a check the click handler uses to tell a
+  // real tap from the tail of a long press — on touch, touchend still fires a
+  // click, so the tap must be suppressed explicitly.
+  function attachLongPress(node, onLong) {
+    var timer = null, fired = false, x0 = 0, y0 = 0;
+
+    function begin(e) {
+      fired = false;
+      var p = e.touches ? e.touches[0] : e;
+      x0 = p.clientX; y0 = p.clientY;
+      node.classList.add("pressing");
+      timer = setTimeout(function () {
+        timer = null;
+        fired = true;
+        node.classList.remove("pressing");
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+        onLong();
+      }, 480);
+    }
+    function drift(e) {
+      if (!timer) return;
+      var p = e.touches ? e.touches[0] : e;
+      if (Math.abs(p.clientX - x0) > 10 || Math.abs(p.clientY - y0) > 10) abort();
+    }
+    function abort() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      node.classList.remove("pressing");
+    }
+
+    node.addEventListener("touchstart", begin, { passive: true });
+    node.addEventListener("touchmove", drift, { passive: true });
+    node.addEventListener("touchend", abort);
+    node.addEventListener("touchcancel", abort);
+    node.addEventListener("mousedown", begin);
+    node.addEventListener("mousemove", drift);
+    node.addEventListener("mouseup", abort);
+    node.addEventListener("mouseleave", abort);
+    node.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+    return function () { return fired; };
+  }
+
+  var editIndex = null;   // index into S.amounts, or null when adding
+
+  function openAmountEditor(index) {
+    editIndex = index;
+    var adding = index === null;
+    document.getElementById("amtTitle").textContent =
+      adding ? "Add an amount" : "Change this amount";
+    el.amtInput.value = adding ? "" : S.amounts[index];
+    el.amtRemove.style.display = (!adding && S.amounts.length > 1) ? "" : "none";
+    el.amtScrim.hidden = false;
+    setTimeout(function () { el.amtInput.focus(); el.amtInput.select(); }, 60);
+  }
+
+  function commitAmount() {
+    var v = Math.round(parseFloat(el.amtInput.value));
+    if (!isFinite(v) || v <= 0) { toast("Needs a number above zero"); return; }
+    if (v > 99999) { toast("That's a bit much for a button"); return; }
+    if (S.amounts.indexOf(v) !== -1 && S.amounts[editIndex] !== v) {
+      toast("You already have a $" + v + " button"); return;
+    }
+    if (editIndex === null) S.amounts.push(v);
+    else S.amounts[editIndex] = v;
+    S.amounts.sort(function (a, b) { return a - b; });
+    save();
+    el.amtScrim.hidden = true;
+    buildButtons();
+    render();
+    toast(editIndex === null ? "Added $" + v : "Now $" + v);
+  }
+
+  function removeAmount() {
+    if (editIndex === null || S.amounts.length <= 1) return;
+    var gone = S.amounts.splice(editIndex, 1)[0];
+    save();
+    el.amtScrim.hidden = true;
+    buildButtons();
+    render();
+    toast("Removed $" + gone);
+  }
+
   function buildButtons() {
   el.taps.innerHTML = "";
   el.boughtChips.innerHTML = "";
 
-  S.amounts.forEach(function (a) {
+  S.amounts.forEach(function (a, idx) {
     var b = document.createElement("button");
     b.className = "tap";
     b.type = "button";
     b.textContent = "$" + a;
-    b.setAttribute("aria-label", "Skipped a $" + a + " purchase");
+    b.setAttribute("aria-label", "Skipped a $" + a + " purchase. Press and hold to edit.");
+    var wasLongPress = attachLongPress(b, function () { openAmountEditor(idx); });
     b.addEventListener("click", function () {
+      if (wasLongPress()) return;      // that hold was an edit, not a skip
       S.potential += a;
       S.skips += 1;
       save();
@@ -882,6 +1001,16 @@
     });
     el.taps.appendChild(b);
   });
+
+  if (S.amounts.length < 6) {
+    var add = document.createElement("button");
+    add.className = "tap tap-add";
+    add.type = "button";
+    add.textContent = "+";
+    add.setAttribute("aria-label", "Add an amount button");
+    add.addEventListener("click", function () { openAmountEditor(null); });
+    el.taps.appendChild(add);
+  }
 
   // Spending it anyway REVERSES the skip — it pulls the amount back out of
   // potential (floored at zero) and still counts toward the skip rate.
@@ -962,16 +1091,13 @@
   el.fBal.value = S.balance;
   el.fRate.value = S.rate;
   el.fDate.value = S.maturity;
-  el.fAmts.value = S.amounts.join(", ");
-
-  el.fAmts.addEventListener("input", function () {
-    S.amounts = parseAmounts(el.fAmts.value);
-    save();
-    buildButtons();
-    render();
+  el.amtSave.addEventListener("click", commitAmount);
+  el.amtRemove.addEventListener("click", removeAmount);
+  el.amtInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") commitAmount();
   });
-  el.fAmts.addEventListener("blur", function () {
-    el.fAmts.value = S.amounts.join(", ");
+  el.amtScrim.addEventListener("click", function (e) {
+    if (e.target === el.amtScrim) el.amtScrim.hidden = true;
   });
 
   el.fBal.addEventListener("input", function () {
@@ -988,7 +1114,6 @@
     el.fBal.value = S.balance;
     el.fRate.value = S.rate;
     el.fDate.value = S.maturity;
-    el.fAmts.value = S.amounts.join(", ");
     save(); buildButtons(); render();
     toast("Cleared.");
   });
