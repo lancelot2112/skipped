@@ -496,6 +496,7 @@
     font-size: .75rem;
     font-weight: 500;
     color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .amt-input {
     font-family: var(--serif);
@@ -682,7 +683,7 @@
     Prototype for the counterfactual-savings concept —
     <code>notes/budget/counterfactual-savings-tally.md</code>.
     Close the month anytime to test the flow; in the real thing it'd ask on its own.
-    <br><span id="buildTag" style="opacity:.7">build 6</span>
+    <br><span id="buildTag" style="opacity:.7">build 7</span>
   </p>
 </div>
 
@@ -719,10 +720,13 @@
 
   var KEY = "skipped.v1";
   var DEFAULT_AMOUNTS = [2, 5, 15, 40];
-  var FRACTIONS = [
-    { label: "About a quarter", f: 0.25 },
-    { label: "About half",      f: 0.5  },
-    { label: "Most of it",      f: 0.75 }
+  // Descending by amount, so the dollar column reads top-to-bottom in order.
+  var SETTLE_OPTIONS = [
+    { label: "All of it",        f: 1    },
+    { label: "Most of it",       f: 0.75 },
+    { label: "About half",       f: 0.5  },
+    { label: "About a quarter",  f: 0.25 },
+    { label: "None of it",       f: 0    }
   ];
 
   function defaults() {
@@ -1057,8 +1061,7 @@
     el.sheetSub.innerHTML = "You skipped <b>" + money(S.potential) + "</b> this month.";
     el.sheetOpts.innerHTML = "";
 
-    var opts = [{ label: "All of it", f: 1 }].concat(FRACTIONS).concat([{ label: "None of it", f: 0 }]);
-    opts.forEach(function (o) {
+    SETTLE_OPTIONS.forEach(function (o) {
       var b = document.createElement("button");
       b.className = "opt";
       b.type = "button";
