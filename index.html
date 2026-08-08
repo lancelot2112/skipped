@@ -253,6 +253,11 @@
     cursor: pointer;
     transition: transform .12s ease, background .12s ease;
     -webkit-tap-highlight-color: transparent;
+    /* Without these, a long press raises iOS's own selection callout and
+       fights the press-and-hold-to-edit gesture. */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
     font-variant-numeric: tabular-nums;
   }
   .tap:hover { background: var(--realized-w); }
@@ -303,6 +308,9 @@
     cursor: pointer;
     transition: transform .12s ease, color .12s ease, border-color .12s ease;
     -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
   .chip:hover { color: var(--inert); border-color: var(--inert); }
   .chip:active { transform: scale(.92); }
@@ -674,6 +682,7 @@
     Prototype for the counterfactual-savings concept —
     <code>notes/budget/counterfactual-savings-tally.md</code>.
     Close the month anytime to test the flow; in the real thing it'd ask on its own.
+    <br><span id="buildTag" style="opacity:.7">build 5</span>
   </p>
 </div>
 
@@ -1128,7 +1137,10 @@
    sibling sw.js — opening this file standalone just skips it. */
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js").catch(function () {});
+    navigator.serviceWorker.register("sw.js").then(function (reg) {
+      // Ask for a new worker on every launch, so a fixed build lands promptly.
+      if (reg && reg.update) { try { reg.update(); } catch (e) {} }
+    }).catch(function () {});
   });
 }
 </script>
